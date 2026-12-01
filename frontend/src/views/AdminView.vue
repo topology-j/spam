@@ -236,6 +236,7 @@ function authHeaders() {
 
   return {
     Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
   }
 }
 

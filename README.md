@@ -29,18 +29,68 @@ FastAPI + Vue3 기반 AI 스팸 감지 서비스. RAG(검색 증강 생성)를 �
 
 ## 실행 방법
 
-**백엔드**
+### 사전 준비
+
+| 항목 | 내용 |
+|------|------|
+| Python | 3.11 |
+| Node.js | `frontend/package.json` 기준 Vite 8 사용 |
+| Ollama | Qwen2.5 판별용. `ollama pull qwen2.5:1.5b` 후 `http://localhost:11434`에서 실행 |
+| 환경 변수 | `backend/.env` 파일 필요 (아래 표 참고, 저장소에는 포함되지 않음) |
+
+`backend/.env` 항목
+
+| 변수 | 필수 | 설명 |
+|------|------|------|
+| `OPENAI_API_KEY` | O | GPT-4o-mini 판별 및 임베딩 |
+| `SECRET_KEY` | O | JWT 토큰 서명 키 |
+| `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT` / `LANGSMITH_ENDPOINT` / `LANGSMITH_TRACING` | 선택 | LangSmith 트레이싱 |
+| `ALLOW_RAG_DIRECT_LEARN` / `ALLOW_REPORT_VECTORSTORE_LEARN` | 선택 | Vector Store 학습 반영 허용 여부 (데이터 누수 방지용) |
+
+### 백엔드 (포트 8001)
+
 ```bash
 cd backend
+pip install fastapi uvicorn python-dotenv passlib python-jose openai faiss-cpu numpy pandas requests langsmith langchain-core
+# 파일 판별(PDF/DOCX/PPTX/XLSX/HWP 등)용
+pip install pdfplumber pypdf python-docx python-pptx openpyxl olefile
 uvicorn backend:app --reload --host 0.0.0.0 --port 8001
 ```
 
-**프론트엔드**
+- 실행 시 `✅ FAISS 벡터스토어 로드 완료` 로그가 보이면 정상
+- API 문서: `http://127.0.0.1:8001/docs`
+- 프론트엔드는 `http://127.0.0.1:8001`로 고정 호출하므로 포트를 바꾸면 안 됨
+
+### 프론트엔드 (포트 5173)
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+
+- 접속: `http://localhost:5173`
+- 백엔드가 꺼져 있으면 로그인부터 실패하므로 반드시 백엔드를 먼저 실행
+
+## 테스트 계정
+
+서버 최초 실행 시 아래 계정이 자동 생성된다 (`backend/backend.py`의 `seed()`).
+
+| 아이디 | 비밀번호 | 역할 | 로그인 후 이동 화면 |
+|--------|----------|------|--------------------|
+| `user1` | `user123` | 일반 사용자 | `/user` |
+| `counselor1` | `counselor123` | 상담사 | `/counselor` |
+| `admin` | `admin123` | 관리자 | `/admin` |
+| `green314` | `1234` | 개발자 (관리자 권한 + LangSmith 페이지) | `/admin` |
+
+## 화면별 스팸 판별 방법
+
+| 화면 | 메뉴 | 사용 방법 | 호출 API |
+|------|------|-----------|----------|
+| 사용자 (`/user`) | **AI 판별** | 하단 "문장을 입력하세요" 칸에 입력 후 전송(Enter) | `POST /chat` |
+| 사용자 (`/user`) | **파일 판별** | PDF · TXT · EML 파일 업로드 | `POST /chat/file` |
+| 상담사 (`/counselor`) | **AI 스팸 판별** | "단어 또는 문장을 입력하세요" 칸에 입력 후 Enter | `POST /rag/classify` |
+| 관리자/개발자 (`/admin`) | **AI 비교 분석** | "모델이 판단할 메시지를 입력해주세요" 칸에 입력 후 실행 → GPT / Qwen 결과 비교 | `POST /rag/classify` |
 
 ## 데이터셋
 
@@ -139,3 +189,60 @@ Overlap 확인 결과:
 | Qwen2.5:1.5b | 8.0% | 16.7% |
 
 최종 평가는 데이터 누수 제거 후 수행한 결과를 기준으로 사용하였다.
+
+## 트러블슈팅 3 - 관리자 화면 AI 비교 분석 422 에러
+
+### 문제
+
+관리자(`admin`) 또는 개발자(`green314`) 계정으로 **AI 비교 분석** 탭에서 메시지를 판별하면 결과 대신 아래 에러가 출력됨.
+
+```json
+[{
+  "type": "model_attributes_type",
+  "loc": ["body"],
+  "msg": "Input should be a valid dictionary or object to extract fields from",
+  "input": "{\"text\":\"스팸 단어 말해줘\",\"model\":\"both\"}"
+}]
+```
+
+사용자 화면(`/user`)의 AI 판별, 상담사 화면의 판별은 정상 동작.
+
+### 분석
+
+- 에러의 `input` 값이 JSON 객체가 아니라 **문자열**로 들어옴 → 백엔드가 요청 본문을 JSON으로 해석하지 못함
+- 정상 동작하는 화면은 `auth.authHeader()`를 사용하며 `Content-Type: application/json`을 포함
+- 관리자 화면(`AdminView.vue`)은 자체 함수 `authHeaders()`를 사용하는데, `Authorization` 헤더만 반환하고 `Content-Type`이 없음
+- `fetch`에 문자열 body를 넘기고 `Content-Type`을 지정하지 않으면 브라우저는 `text/plain`으로 전송
+- FastAPI(0.115.x)는 `Content-Type`이 `application/json`이 아니면 본문을 JSON으로 파싱하지 않음 → Pydantic 모델(`RagRequest`) 검증 실패
+
+curl로 재현 확인:
+
+| 요청 헤더 | 결과 |
+|-----------|------|
+| `Content-Type: text/plain` | 422 (동일 에러 재현) |
+| `Content-Type: application/json` | 200, GPT/Qwen 판별 결과 정상 반환 |
+
+### 원인
+
+`frontend/src/views/AdminView.vue`의 `authHeaders()`에 `Content-Type: application/json` 누락.
+해당 코드는 AI 비교 분석 기능이 처음 추가된 커밋부터 동일했으며, 백엔드 `/rag/classify`와 `RagRequest`도 변경된 적 없음.
+
+### 해결
+
+```diff
+ function authHeaders() {
+   ...
+   return {
+     Authorization: `Bearer ${token}`,
++    'Content-Type': 'application/json',
+   }
+ }
+```
+
+- 관리자 화면에서 `authHeaders()`를 쓰는 요청 중 `FormData`(파일 업로드)를 보내는 요청은 없어, 헤더 추가로 인한 부작용 없음
+
+### 결과
+
+- `admin`, `green314` 계정 모두 AI 비교 분석 정상 동작 (200, GPT/Qwen 결과 출력)
+- 같은 헤더를 사용하는 `/settings`, `/rag/status`, `/admin/users` 요청도 200 정상 응답
+- `vite build` 통과
