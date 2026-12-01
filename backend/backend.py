@@ -563,7 +563,7 @@ def require_role(*roles):
 _rag_add_to_vectorstore = None
 try:
     from rag_engine import classify_with_gpt, classify_with_qwen, add_to_vectorstore as _rag_add_to_vectorstore
-    from rag_engine import is_list_request
+    from rag_engine import route_chat_intent
     _rag_available = True
     print("??RAG ?붿쭊 濡쒕뱶 ?꾨즺 (GPT + Qwen)")
 except Exception as e:
@@ -1052,14 +1052,19 @@ def chat(req: ChatReq, user=Depends(get_current_user)):
 
     text_lower = text.lower()
     keyword_match = any(kw in text_lower for kw in SPAM_LIST_KEYWORDS)
-    intent_match, intent_dist = False, float("inf")
-    if not keyword_match and _rag_available:
-        intent_match, intent_dist = is_list_request(text)
-    print(
-        f"[LangSmith][path] /chat list_request keyword_match={keyword_match} "
-        f"intent_match={intent_match} min_dist={intent_dist:.4f} rag_available={_rag_available}"
-    )
-    if keyword_match or intent_match:
+    if _rag_available:
+        try:
+            is_list = route_chat_intent(text) == "list_keywords"
+            route_source = "llm_router"
+        except Exception as e:
+            print(f"[LangSmith][path] /chat route_chat_intent failed: {e}")
+            is_list = keyword_match
+            route_source = "keyword_fallback"
+    else:
+        is_list = keyword_match
+        route_source = "keyword_fallback"
+    print(f"[LangSmith][path] /chat route list={is_list} source={route_source}")
+    if is_list:
         cur.execute("SELECT keyword FROM spam_keywords ORDER BY id DESC LIMIT 50")
         kws = [row["keyword"] for row in cur.fetchall()]
         if kws:
