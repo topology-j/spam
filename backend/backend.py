@@ -563,6 +563,7 @@ def require_role(*roles):
 _rag_add_to_vectorstore = None
 try:
     from rag_engine import classify_with_gpt, classify_with_qwen, add_to_vectorstore as _rag_add_to_vectorstore
+    from rag_engine import is_list_request
     _rag_available = True
     print("??RAG ?붿쭊 濡쒕뱶 ?꾨즺 (GPT + Qwen)")
 except Exception as e:
@@ -1050,7 +1051,15 @@ def chat(req: ChatReq, user=Depends(get_current_user)):
     cur = conn.cursor()
 
     text_lower = text.lower()
-    if any(kw in text_lower for kw in SPAM_LIST_KEYWORDS):
+    keyword_match = any(kw in text_lower for kw in SPAM_LIST_KEYWORDS)
+    intent_match, intent_dist = False, float("inf")
+    if not keyword_match and _rag_available:
+        intent_match, intent_dist = is_list_request(text)
+    print(
+        f"[LangSmith][path] /chat list_request keyword_match={keyword_match} "
+        f"intent_match={intent_match} min_dist={intent_dist:.4f} rag_available={_rag_available}"
+    )
+    if keyword_match or intent_match:
         cur.execute("SELECT keyword FROM spam_keywords ORDER BY id DESC LIMIT 50")
         kws = [row["keyword"] for row in cur.fetchall()]
         if kws:
