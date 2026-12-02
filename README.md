@@ -52,13 +52,19 @@ FastAPI + Vue3 기반 AI 스팸 감지 서비스. RAG(검색 증강 생성)를 �
 ### 백엔드 (포트 8001)
 
 ```bash
+# 프로젝트 루트에서 의존성 설치 (Python 3.11)
+pip install -r backend/requirements.txt
+
 cd backend
-pip install fastapi uvicorn python-dotenv passlib python-jose openai faiss-cpu numpy pandas requests langsmith langchain-core
-# 파일 판별(PDF/DOCX/PPTX/XLSX/HWP 등)용
-pip install pdfplumber pypdf python-docx python-pptx openpyxl olefile
 uvicorn backend:app --reload --host 0.0.0.0 --port 8001
 ```
 
+- `backend/requirements.txt`는 백엔드가 실제로 실행되는 Python 3.11.9 환경 기준으로, `backend/*.py`가 import하는 패키지만 버전 고정해 둔 목록
+  - 웹 서버/인증: `fastapi`, `uvicorn`, `pydantic`, `python-multipart`, `python-jose`, `passlib`, `bcrypt`
+  - AI/RAG: `openai`, `faiss-cpu`, `numpy`, `pandas`, `requests`, `langsmith`, `langchain-core`
+  - 파일 판별(PDF/DOCX/PPTX/XLSX/HWP): `pdfplumber`, `pypdf`, `python-docx`, `python-pptx`, `openpyxl`, `olefile`
+  - `scikit-learn`은 루트의 `split_data.py` / `train_model.py`에서만 쓰므로 제외 (데이터 분할을 다시 할 때만 `pip install scikit-learn`)
+- PC에 Python이 여러 개 설치되어 있으면 `python -c "import fastapi"`가 되는 인터프리터로 실행해야 함 (의존성이 없는 Python으로 실행하면 `ModuleNotFoundError`)
 - 실행 시 `✅ FAISS 벡터스토어 로드 완료` 로그가 보이면 정상
 - API 문서: `http://127.0.0.1:8001/docs`
 - 프론트엔드는 `http://127.0.0.1:8001`로 고정 호출하므로 포트를 바꾸면 안 됨
@@ -179,6 +185,30 @@ Overlap 확인 결과:
 - Validation/Test 데이터 writeback 차단
 - Train 데이터만 학습 반영
 - 오염된 Vector Store 재생성
+- 누수 검사 스크립트가 한글 인코딩 깨짐으로 가짜 FAIL을 내던 문제를 동작 테스트 방식으로 수정
+
+### 누수 방지 장치 점검 (`backend/check_leakage_guard.py`)
+
+누수 방지 장치가 코드·데이터에 그대로 남아 있는지 확인하는 스크립트. 두 가지 모드로 나뉜다.
+
+```bash
+# 기본(평소 점검) - 전부 PASS여야 정상
+python backend/check_leakage_guard.py
+
+# 재생성 직전 점검 - Vector Store 파일 삭제·테이블 초기화 후에만 PASS
+python backend/check_leakage_guard.py --reset
+```
+
+| 모드 | 확인 내용 |
+|------|-----------|
+| 기본 | 코드 규칙(train/val 분리 경로, `improve_train`만 재학습, 직접 학습 플래그 기본 off 등) + `train_split.csv` 개수(3,120개 / 스팸 418개) + `training_corrections`에 `improve_train` 외 데이터가 없는지 |
+| `--reset` | `training_corrections` / `improvement_history` 테이블이 비어 있고, `backend/vectorstore/`의 `spam.index` · `metadata.pkl` · `embeddings_cache.npy` · `cache_meta.pkl`이 없는지 |
+
+- 평소 상태(벡터스토어 있음)에서 `--reset`을 돌리면 FAIL이 나는 게 정상
+- 기존에는 오류 메시지 한글 문장을 통째로 비교했는데, 스크립트의 한글이 인코딩 깨짐으로 저장돼 장치가 정상인데도 FAIL이 나왔음 → 아래 방식으로 변경
+  - `backend.py`의 `rag_train`: AST로 함수 본문만 추출해 `raise HTTPException(status_code=400`와 `train_split.csv`가 함께 있는지 ASCII 토큰으로 검사
+  - `build_vectorstore.py`: `train_split.csv`를 임시 이름으로 옮긴 상태에서만 `main()`을 호출해 `FileNotFoundError` 발생을 실제로 확인하고, `finally`에서 원래 이름으로 복구 후 파일 존재·줄 수(3,121줄)까지 검증 (파일이 있는 상태에서는 `main()`을 호출하지 않으므로 Vector Store 재생성·임베딩 API 호출 없음)
+- 백엔드 의존성(`pandas`, `faiss` 등)이 설치된 Python으로 실행해야 동작 테스트가 import 단계에서 실패하지 않음
 
 ### 결과
 

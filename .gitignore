@@ -10,3 +10,6 @@ frontend/dist/
 backend/ml_model/
 .ipynb_checkpoints/
 *.ipynb
+
+# 백업 파일
+*.bak*

@@ -1,0 +1,36 @@
+# SpamGuard backend dependencies
+# 기준 환경: Python 3.11.9 (pyenv) - 백엔드가 실제로 실행되는 환경의 설치 버전으로 고정
+# backend/*.py 가 import 하는 패키지만 포함 (scikit-learn은 루트의 split_data.py / train_model.py 전용이라 제외)
+
+# 웹 서버 / API
+fastapi==0.115.6
+uvicorn==0.34.0
+pydantic==2.9.2
+python-multipart==0.0.12
+
+# 인증 (JWT + bcrypt 비밀번호 해시)
+python-jose==3.3.0
+passlib==1.7.4
+bcrypt==4.0.1
+
+# 환경 변수
+python-dotenv==1.0.1
+
+# AI / RAG
+openai==2.31.0
+faiss-cpu==1.13.2
+numpy==1.26.4
+pandas==3.0.2
+requests==2.33.1
+
+# LangSmith 트레이싱
+langsmith==0.7.30
+langchain-core==1.2.28
+
+# 파일 판별 (PDF / DOCX / PPTX / XLSX / HWP)
+pdfplumber==0.11.9
+pypdf==6.9.2
+python-docx==1.2.0
+python-pptx==1.0.2
+openpyxl==3.1.5
+olefile==0.47
