@@ -25,9 +25,9 @@ from datetime import datetime, timedelta, timezone
 from langsmith import traceable
 from langsmith import Client as LangSmithClient
 
-# ?????????????????????????????
+# ─────────────────────────────
 # APP
-# ?????????????????????????????
+# ─────────────────────────────
 app = FastAPI()
 
 
@@ -55,9 +55,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ?????????????????????????????
+# ─────────────────────────────
 # CONFIG
-# ?????????????????????????????
+# ─────────────────────────────
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_HOURS = 24
@@ -115,9 +115,9 @@ def _ensure_learning_enabled(flag: bool, detail: str):
     if not flag:
         raise HTTPException(status_code=403, detail=detail)
 
-# ?????????????????????????????
+# ─────────────────────────────
 # DB
-# ?????????????????????????????
+# ─────────────────────────────
 DB_PATH = os.path.join(os.path.dirname(__file__), "spam_chat.db")
 
 
@@ -480,13 +480,13 @@ def init_db():
     );
     """)
     conn.commit()
-    # detail_address 而щ읆 留덉씠洹몃젅?댁뀡
+    # detail_address 컬럼 마이그레이션
     try:
         conn.execute("ALTER TABLE users ADD COLUMN detail_address TEXT")
         conn.commit()
     except Exception:
         pass
-    # 由щ럭 移댄뀒怨좊━ 蹂꾩젏 留덉씠洹몃젅?댁뀡
+    # 리뷰 카테고리 별점 마이그레이션
     for col in ["accuracy_stars", "processing_stars", "clarity_stars", "speed_stars"]:
         try:
             conn.execute(f"ALTER TABLE counselor_reviews ADD COLUMN {col} INTEGER")
@@ -518,7 +518,7 @@ def seed():
     for kw in keywords:
         cur.execute("INSERT OR IGNORE INTO spam_keywords (keyword) VALUES (?)", (kw,))
 
-    # 湲곕낯 ?쒖뒪???ㅼ젙
+    # 기본 시스템 설정
     cur.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('report_enabled', 'true')")
 
     conn.commit()
@@ -528,9 +528,9 @@ def seed():
 init_db()
 seed()
 
-# ?????????????????????????????
+# ─────────────────────────────
 # AUTH
-# ?????????????????????????????
+# ─────────────────────────────
 def create_token(user_id, username, role):
     exp = datetime.utcnow() + timedelta(hours=TOKEN_EXPIRE_HOURS)
     return jwt.encode(
@@ -544,7 +544,7 @@ def get_current_user(cred: HTTPAuthorizationCredentials = Depends(security)):
         payload = jwt.decode(cred.credentials, SECRET_KEY, algorithms=[ALGORITHM])
         return {"id": int(payload["sub"]), "username": payload["username"], "role": payload["role"]}
     except JWTError:
-        raise HTTPException(status_code=401, detail="?몄쬆 ?ㅻ쪟")
+        raise HTTPException(status_code=401, detail="인증 오류")
 
 
 def require_role(*roles):
@@ -552,22 +552,22 @@ def require_role(*roles):
         original = user["role"]
         effective = "admin" if original == "developer" else original
         if effective not in roles and original not in roles:
-            raise HTTPException(status_code=403, detail="沅뚰븳 ?놁쓬")
+            raise HTTPException(status_code=403, detail="권한 없음")
         return user
     return checker
 
 
-# ?????????????????????????????
-# RAG ?붿쭊 濡쒕뱶 (GPT / Qwen)
-# ?????????????????????????????
+# ─────────────────────────────
+# RAG 엔진 로드 (GPT / Qwen)
+# ─────────────────────────────
 _rag_add_to_vectorstore = None
 try:
     from rag_engine import classify_with_gpt, classify_with_qwen, add_to_vectorstore as _rag_add_to_vectorstore
     from rag_engine import route_chat_intent
     _rag_available = True
-    print("??RAG ?붿쭊 濡쒕뱶 ?꾨즺 (GPT + Qwen)")
+    print("✅ RAG 엔진 로드 완료 (GPT + Qwen)")
 except Exception as e:
-    print(f"?좑툘  RAG ?붿쭊 濡쒕뱶 ?ㅽ뙣: {e}")
+    print(f"⚠️  RAG 엔진 로드 실패: {e}")
     _rag_available = False
 
 
@@ -591,28 +591,28 @@ def add_to_vectorstore(text: str, label: str) -> bool:
     return _rag_add_to_vectorstore(text, label)
 
 
-# ?????????????????????????????
-# ?ㅽ뙵 媛먯? (GPT ?곗꽑 ??Qwen ???ㅼ썙???대갚)
-# ?????????????????????????????
+# ─────────────────────────────
+# 스팸 감지 (GPT 우선 → Qwen → 키워드 폴백)
+# ─────────────────────────────
 def detect_spam(text: str) -> bool:
     if _rag_available:
-        # GPT濡?1李??먯젙
+        # GPT로 1차 판정
         try:
             result = classify_with_gpt(text)
             if "error" not in result:
                 return result["is_spam"]
         except Exception as e:
-            print(f"?좑툘  GPT ?먯젙 ?ㅽ뙣: {e}")
+            print(f"⚠️  GPT 판정 실패: {e}")
 
-        # Qwen?쇰줈 2李??먯젙
+        # Qwen으로 2차 판정
         try:
             result = classify_with_qwen(text)
             if "error" not in result:
                 return result["is_spam"]
         except Exception as e:
-            print(f"?좑툘  Qwen ?먯젙 ?ㅽ뙣: {e}")
+            print(f"⚠️  Qwen 판정 실패: {e}")
 
-    # ?ㅼ썙???대갚
+    # 키워드 폴백
     conn = get_db()
     cur = conn.cursor()
     cur.execute("SELECT keyword FROM spam_keywords")
@@ -622,9 +622,9 @@ def detect_spam(text: str) -> bool:
     return any(kw.lower() in text_lower for kw in keywords)
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # LOGIN / REGISTER
-# ?????????????????????????????
+# ─────────────────────────────
 class LoginReq(BaseModel):
     username: str
     password: str
@@ -665,19 +665,19 @@ def register(req: RegisterReq):
     cur.execute("SELECT id FROM users WHERE username=?", (req.username,))
     if cur.fetchone():
         conn.close()
-        raise HTTPException(status_code=400, detail="?대? ?ъ슜 以묒씤 ?꾩씠?붿엯?덈떎")
+        raise HTTPException(status_code=400, detail="이미 사용 중인 아이디입니다")
     cur.execute(
         "INSERT INTO users (username, password_hash, nickname, name, phone, email, address, detail_address, postal_code, role) VALUES (?,?,?,?,?,?,?,?,?,?)",
         (req.username, pwd_context.hash(req.password), req.nickname, req.name, req.phone, req.email, req.address, req.detail_address, req.postal_code, "user")
     )
     conn.commit()
     conn.close()
-    return {"message": "?뚯썝媛???꾨즺"}
+    return {"message": "회원가입 완료"}
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # USERS
-# ?????????????????????????????
+# ─────────────────────────────
 @app.get("/users/me")
 def get_me(user=Depends(get_current_user)):
     conn = get_db()
@@ -686,7 +686,7 @@ def get_me(user=Depends(get_current_user)):
     row = cur.fetchone()
     conn.close()
     if not row:
-        raise HTTPException(status_code=404, detail="?좎? ?놁쓬")
+        raise HTTPException(status_code=404, detail="유저 없음")
     return dict(row)
 
 
@@ -710,13 +710,13 @@ def update_me(req: ProfileUpdateReq, user=Depends(get_current_user)):
     row = cur.fetchone()
     if not row:
         conn.close()
-        raise HTTPException(status_code=404, detail="?좎? ?놁쓬")
+        raise HTTPException(status_code=404, detail="유저 없음")
 
     new_hash = row["password_hash"]
     if req.new_password:
         if not req.current_password or not pwd_context.verify(req.current_password, row["password_hash"]):
             conn.close()
-            raise HTTPException(status_code=400, detail="?꾩옱 鍮꾨?踰덊샇媛 ?щ컮瑜댁? ?딆뒿?덈떎")
+            raise HTTPException(status_code=400, detail="현재 비밀번호가 올바르지 않습니다")
         new_hash = pwd_context.hash(req.new_password)
 
     cur.execute("""
@@ -733,7 +733,7 @@ def update_me(req: ProfileUpdateReq, user=Depends(get_current_user)):
     """, (req.nickname, req.name, req.phone, req.email, req.address, req.detail_address, req.postal_code, new_hash, user["id"]))
     conn.commit()
     conn.close()
-    return {"message": "?섏젙 ?꾨즺"}
+    return {"message": "수정 완료"}
 
 
 @app.get("/admin/users")
@@ -758,22 +758,22 @@ def update_user_role(user_id: int, req: RoleUpdateReq, user=Depends(require_role
     else:
         allowed = {"user", "counselor", "admin"}
     if req.role not in allowed:
-        raise HTTPException(status_code=403, detail="?대떦 ??븷濡?蹂寃쏀븷 沅뚰븳???놁뒿?덈떎")
+        raise HTTPException(status_code=403, detail="해당 역할로 변경할 권한이 없습니다")
     conn = get_db()
     cur = conn.cursor()
     cur.execute("SELECT id FROM users WHERE id=?", (user_id,))
     if not cur.fetchone():
         conn.close()
-        raise HTTPException(status_code=404, detail="?ъ슜?먮? 李얠쓣 ???놁뒿?덈떎")
+        raise HTTPException(status_code=404, detail="사용자를 찾을 수 없습니다")
     cur.execute("UPDATE users SET role=? WHERE id=?", (req.role, user_id))
     conn.commit()
     conn.close()
-    return {"message": "??븷??蹂寃쎈릺?덉뒿?덈떎"}
+    return {"message": "역할이 변경되었습니다"}
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # SPAM REPORTS
-# ?????????????????????????????
+# ─────────────────────────────
 class ReportReq(BaseModel):
     email_content: str
 
@@ -822,7 +822,7 @@ def get_my_reports(user=Depends(get_current_user)):
 def create_report(req: ReportReq, user=Depends(get_current_user)):
     text = req.email_content.strip()
     if not text:
-        raise HTTPException(status_code=400, detail="?댁슜???낅젰?댁＜?몄슂")
+        raise HTTPException(status_code=400, detail="내용을 입력해주세요")
     print(f"[LangSmith][path] /spam-reports received username={user['username']} text={text[:80]!r}")
     log_report_input_to_langsmith(text=text, username=user["username"])
     conn = get_db()
@@ -831,7 +831,7 @@ def create_report(req: ReportReq, user=Depends(get_current_user)):
     row = cur.fetchone()
     if row and row["value"] == "false":
         conn.close()
-        raise HTTPException(status_code=403, detail="?꾩옱 ?곷떞 ?붿껌??鍮꾪솢?깊솕?섏뼱 ?덉뒿?덈떎")
+        raise HTTPException(status_code=403, detail="현재 상담 요청이 비활성화되어 있습니다")
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO spam_reports (user_id, email_content) VALUES (?, ?)",
@@ -845,14 +845,14 @@ def create_report(req: ReportReq, user=Depends(get_current_user)):
         print("[LangSmith][flush] wait_for_all_tracers completed for /spam-reports")
     except Exception as e:
         print(f"[LangSmith][flush] helper unavailable for /spam-reports: {e}")
-    return {"message": "?좉퀬 ?묒닔 ?꾨즺"}
+    return {"message": "신고 접수 완료"}
 
 
 @app.patch("/spam-reports/{report_id}")
 def update_report(report_id: int, req: ReportUpdateReq, user=Depends(require_role("admin", "counselor"))):
     conn = get_db()
     cur = conn.cursor()
-    # 泥섎━ ?꾩뿉 ?대찓???댁슜 議고쉶 (vectorstore ?낅뜲?댄듃??
+    # 처리 전에 이메일 내용 조회 (vectorstore 업데이트용)
     cur.execute("SELECT email_content, status FROM spam_reports WHERE id=?", (report_id,))
     report = cur.fetchone()
 
@@ -860,36 +860,36 @@ def update_report(report_id: int, req: ReportUpdateReq, user=Depends(require_rol
         "UPDATE spam_reports SET status=?, counselor_note=?, counselor_id=? WHERE id=?",
         (req.status, req.counselor_note, user["id"], report_id)
     )
-    # ?꾨즺 泥섎━ ???ㅼ썙??異붽?
+    # 완료 처리 시 키워드 추가
     if req.keywords:
         for kw in req.keywords:
             cur.execute("INSERT OR IGNORE INTO spam_keywords (keyword) VALUES (?)", (kw,))
     conn.commit()
     conn.close()
 
-    # ?꾨즺 泥섎━ ??RAG vectorstore???숈뒿 ?덉떆 異붽? (吏???숈뒿)
+    # 완료 처리 시 RAG vectorstore에 학습 예시 추가 (지속 학습)
     if report and req.status in ("spam", "ham", "completed") and _rag_available:
         label = "spam" if req.status == "spam" else "ham"
-        # status媛 completed硫?counselor_note?먯꽌 ?먯젙 ?좎텛 (?놁쑝硫?ham?쇰줈)
+        # status가 completed면 counselor_note에서 판정 유추 (없으면 ham으로)
         if req.status == "completed":
             note = (req.counselor_note or "").lower()
-            label = "spam" if "?ㅽ뙵" in note else "ham"
+            label = "spam" if "스팸" in note else "ham"
         if ALLOW_REPORT_VECTORSTORE_LEARN:
             try:
                 added = add_to_vectorstore(report["email_content"], label)
                 if added:
-                    print(f"??vectorstore ?낅뜲?댄듃: [{label}] report_id={report_id}")
+                    print(f"✅ vectorstore 업데이트: [{label}] report_id={report_id}")
             except Exception as e:
-                print(f"?좑툘  vectorstore ?낅뜲?댄듃 ?ㅽ뙣: {e}")
+                print(f"⚠️  vectorstore 업데이트 실패: {e}")
         else:
             print(f"[SAFEGUARD] report-based vectorstore learning blocked for report_id={report_id}")
 
-    return {"message": "?낅뜲?댄듃 ?꾨즺"}
+    return {"message": "업데이트 완료"}
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # SYSTEM SETTINGS
-# ?????????????????????????????
+# ─────────────────────────────
 @app.get("/settings")
 def get_settings(user=Depends(get_current_user)):
     conn = get_db()
@@ -911,12 +911,12 @@ def update_setting(key: str, req: SettingUpdateReq, user=Depends(require_role("a
     cur.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", (key, req.value))
     conn.commit()
     conn.close()
-    return {"message": "?ㅼ젙 蹂寃??꾨즺"}
+    return {"message": "설정 변경 완료"}
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # SPAM KEYWORDS
-# ?????????????????????????????
+# ─────────────────────────────
 @app.get("/spam-keywords")
 def get_keywords(user=Depends(get_current_user)):
     conn = get_db()
@@ -935,18 +935,18 @@ class KeywordAddReq(BaseModel):
 def add_keyword(req: KeywordAddReq, user=Depends(require_role("admin", "counselor"))):
     kw = req.keyword.strip()
     if not kw:
-        raise HTTPException(status_code=400, detail="?ㅼ썙?쒕? ?낅젰?댁＜?몄슂")
+        raise HTTPException(status_code=400, detail="키워드를 입력해주세요")
     conn = get_db()
     cur = conn.cursor()
     cur.execute("SELECT id FROM spam_keywords WHERE keyword=?", (kw,))
     if cur.fetchone():
         conn.close()
-        raise HTTPException(status_code=400, detail="?대? ?깅줉???ㅼ썙?쒖엯?덈떎")
+        raise HTTPException(status_code=400, detail="이미 등록된 키워드입니다")
     cur.execute("INSERT INTO spam_keywords (keyword) VALUES (?)", (kw,))
     conn.commit()
     new_id = cur.lastrowid
     conn.close()
-    return {"message": "?깅줉 ?꾨즺", "id": new_id, "keyword": kw}
+    return {"message": "등록 완료", "id": new_id, "keyword": kw}
 
 
 @app.delete("/spam-keywords/{kw_id}")
@@ -956,12 +956,12 @@ def delete_keyword(kw_id: int, user=Depends(require_role("admin", "counselor")))
     cur.execute("DELETE FROM spam_keywords WHERE id=?", (kw_id,))
     conn.commit()
     conn.close()
-    return {"message": "??젣 ?꾨즺"}
+    return {"message": "삭제 완료"}
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # CHAT
-# ?????????????????????????????
+# ─────────────────────────────
 class ChatReq(BaseModel):
     message: str
 
@@ -978,7 +978,7 @@ def _build_model_reply(model_name: str, result: dict) -> dict:
     if result.get("error"):
         return {
             "model": model_name,
-            "reply": f"[{model_name}] ?먮퀎 ?ㅽ뙣: {result['error']}",
+            "reply": f"[{model_name}] 판별 실패: {result['error']}",
             "is_spam": False,
             "error": True,
         }
@@ -1265,9 +1265,9 @@ def chat_all(user=Depends(require_role("admin", "counselor"))):
     return [dict(r) for r in rows]
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # COUNSELOR REVIEWS
-# ?????????????????????????????
+# ─────────────────────────────
 class ReviewReq(BaseModel):
     report_id: int
     stars: int
@@ -1288,7 +1288,7 @@ def create_review(req: ReviewReq, user=Depends(get_current_user)):
     row = cur.fetchone()
     if not row:
         conn.close()
-        raise HTTPException(status_code=404, detail="?좉퀬瑜?李얠쓣 ???놁뒿?덈떎")
+        raise HTTPException(status_code=404, detail="신고를 찾을 수 없습니다")
     cur.execute(
         "INSERT OR IGNORE INTO counselor_reviews (report_id, reviewer_id, counselor_id, stars, comment, accuracy_stars, processing_stars, clarity_stars, speed_stars) VALUES (?,?,?,?,?,?,?,?,?)",
         (req.report_id, user["id"], row["counselor_id"], req.stars, req.comment,
@@ -1296,7 +1296,7 @@ def create_review(req: ReviewReq, user=Depends(get_current_user)):
     )
     conn.commit()
     conn.close()
-    return {"message": "?됯? ?꾨즺"}
+    return {"message": "평가 완료"}
 
 
 @app.get("/counselor-reviews")
@@ -1333,9 +1333,9 @@ def get_my_reviews(user=Depends(require_role("counselor"))):
     return [dict(r) for r in rows]
 
 
-# ?????????????????????????????
+# ─────────────────────────────
 # USER SPAM RULES
-# ?????????????????????????????
+# ─────────────────────────────
 class SpamRuleReq(BaseModel):
     rule_type: str
     value: str
@@ -1354,9 +1354,9 @@ def get_spam_rules(user=Depends(get_current_user)):
 @app.post("/user-spam-rules")
 def add_spam_rule(req: SpamRuleReq, user=Depends(get_current_user)):
     if req.rule_type not in ("keyword", "sentence", "email"):
-        raise HTTPException(status_code=400, detail="?섎せ??洹쒖튃 ??낆엯?덈떎")
+        raise HTTPException(status_code=400, detail="잘못된 규칙 타입입니다")
     if not req.value.strip():
-        raise HTTPException(status_code=400, detail="媛믪쓣 ?낅젰?댁＜?몄슂")
+        raise HTTPException(status_code=400, detail="값을 입력해주세요")
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
@@ -1365,7 +1365,7 @@ def add_spam_rule(req: SpamRuleReq, user=Depends(get_current_user)):
     )
     conn.commit()
     conn.close()
-    return {"message": "洹쒖튃 異붽? ?꾨즺"}
+    return {"message": "규칙 추가 완료"}
 
 
 @app.delete("/user-spam-rules/{rule_id}")
@@ -1375,12 +1375,12 @@ def delete_spam_rule(rule_id: int, user=Depends(get_current_user)):
     cur.execute("DELETE FROM user_spam_rules WHERE id=? AND user_id=?", (rule_id, user["id"]))
     conn.commit()
     conn.close()
-    return {"message": "??젣 ?꾨즺"}
+    return {"message": "삭제 완료"}
 
 
-# ?????????????????????????????
-# AI ?깅뒫 ?됯?
-# ?????????????????????????????
+# ─────────────────────────────
+# AI 성능 평가
+# ─────────────────────────────
 class EvalItem(BaseModel):
     text: str
     label: str  # 'spam' or 'ham'
@@ -1419,7 +1419,7 @@ def _run_evaluation(items):
 @app.post("/ai/evaluate")
 def ai_evaluate(items: list[EvalItem], user=Depends(require_role("admin"))):
     if not items:
-        raise HTTPException(status_code=400, detail="?됯? ?곗씠?곌? ?놁뒿?덈떎")
+        raise HTTPException(status_code=400, detail="평가 데이터가 없습니다")
     data = [{"text": it.text, "label": it.label.strip().lower()} for it in items]
     return _run_evaluation(data)
 
@@ -1433,7 +1433,7 @@ def ai_evaluate_auto(user=Depends(require_role("admin"))):
     rows = cur.fetchall()
     conn.close()
     if not rows:
-        raise HTTPException(status_code=404, detail="?됯????덉씠釉붾맂 ?곗씠?곌? ?놁뒿?덈떎.")
+        raise HTTPException(status_code=404, detail="평가할 레이블된 데이터가 없습니다.")
     data = [{"text": r["message"], "label": "spam" if r["is_spam"] == 1 else "ham"} for r in rows]
     result = _run_evaluation(data)
     result["source"] = "chat_logs"
@@ -1446,16 +1446,16 @@ def ai_evaluate_testset(split: str = "test", user=Depends(require_role("admin"))
         raise HTTPException(status_code=400, detail="split은 'test' 또는 'val' 이어야 합니다")
     conn = get_db()
     cur = conn.cursor()
-    # eval_testset ?뚯씠釉??놁쑝硫??덈궡
+    # eval_testset 테이블 없으면 안내
     try:
         cur.execute("SELECT text, label FROM eval_testset WHERE split=?", (split,))
         rows = cur.fetchall()
     except Exception:
         conn.close()
-        raise HTTPException(status_code=404, detail="?뚯뒪???곗씠?곌? ?놁뒿?덈떎. split_data.py瑜?癒쇱? ?ㅽ뻾?댁＜?몄슂.")
+        raise HTTPException(status_code=404, detail="테스트 데이터가 없습니다. split_data.py를 먼저 실행해주세요.")
     conn.close()
     if not rows:
-        raise HTTPException(status_code=404, detail=f"{split} ?곗씠?곌? ?놁뒿?덈떎. split_data.py瑜?癒쇱? ?ㅽ뻾?댁＜?몄슂.")
+        raise HTTPException(status_code=404, detail=f"{split} 데이터가 없습니다. split_data.py를 먼저 실행해주세요.")
     data = [{"text": r["text"], "label": r["label"]} for r in rows]
     result = _run_evaluation(data)
     result["source"] = split
@@ -1463,22 +1463,22 @@ def ai_evaluate_testset(split: str = "test", user=Depends(require_role("admin"))
     return result
 
 
-# ?????????????????????????????
-# RAG 吏곸젒 遺꾨쪟 ?붾뱶?ъ씤??(愿由ъ옄??
-# ?????????????????????????????
+# ─────────────────────────────
+# RAG 직접 분류 엔드포인트 (관리자용)
+# ─────────────────────────────
 class RagRequest(BaseModel):
     text: str
-    model: str = "both"  # 湲곕낯媛? gpt + qwen ?숈떆 ?ㅽ뻾
+    model: str = "both"  # 기본값: gpt + qwen 동시 실행
 
 @app.post("/rag/fast-classify")
 def rag_fast_classify(req: RagRequest, user=Depends(require_role("admin"))):
     """
-    ?꾨쿋???ы몴留??ъ슜??利됯컖 ?먯젙 (~0.5珥? GPT/Qwen 誘몄궗??
+    임베딩 투표만 사용한 즉각 판정 (~0.5초, GPT/Qwen 미사용)
     """
     if not _rag_available:
-        raise HTTPException(status_code=503, detail="RAG ?붿쭊???ъ슜?????놁뒿?덈떎.")
+        raise HTTPException(status_code=503, detail="RAG 엔진을 사용할 수 없습니다.")
     if not req.text.strip():
-        raise HTTPException(status_code=400, detail="?띿뒪?몃? ?낅젰?댁＜?몄슂.")
+        raise HTTPException(status_code=400, detail="텍스트를 입력해주세요.")
     from rag_engine import fast_classify, _retrieve
     examples = _retrieve(req.text, k=7)
     result = fast_classify(req.text, k=7)
@@ -1501,18 +1501,18 @@ def rag_fast_classify(req: RagRequest, user=Depends(require_role("admin"))):
 @app.post("/rag/classify")
 def rag_classify(req: RagRequest, user=Depends(require_role("admin", "counselor"))):
     if not _rag_available:
-        raise HTTPException(status_code=503, detail="RAG ?붿쭊???ъ슜?????놁뒿?덈떎.")
+        raise HTTPException(status_code=503, detail="RAG 엔진을 사용할 수 없습니다.")
     if not req.text.strip():
-        raise HTTPException(status_code=400, detail="?띿뒪?몃? ?낅젰?댁＜?몄슂.")
+        raise HTTPException(status_code=400, detail="텍스트를 입력해주세요.")
 
     if req.model == "gpt":
         return classify_with_gpt(req.text)
     elif req.model == "qwen":
         return classify_with_qwen(req.text)
-    else:  # "both" - ?꾨쿋??1??怨듭쑀 ??GPT + Qwen ?숈떆 ?ㅽ뻾
+    else:  # "both" - 임베딩 1회 공유 → GPT + Qwen 동시 실행
         from rag_engine import _retrieve
         from concurrent.futures import ThreadPoolExecutor
-        examples = _retrieve(req.text)  # ?꾨쿋??1踰덈쭔 怨꾩궛
+        examples = _retrieve(req.text)  # 임베딩 1번만 계산
         with ThreadPoolExecutor(max_workers=2) as ex:
             f_gpt  = ex.submit(classify_with_gpt,  req.text, examples)
             f_qwen = ex.submit(classify_with_qwen, req.text, examples)
@@ -1533,27 +1533,27 @@ class RagLearnReq(BaseModel):
 
 @app.post("/rag/learn")
 def rag_learn(req: RagLearnReq, user=Depends(require_role("admin", "counselor"))):
-    """?섎룞?쇰줈 ?덉떆瑜?vectorstore??異붽?"""
+    """수동으로 예시를 vectorstore에 추가"""
     _ensure_learning_enabled(
         ALLOW_RAG_DIRECT_LEARN,
         "직접 vectorstore 학습은 기본 비활성화되어 있습니다. 누수 방지를 위해 명시적으로 허용해야 합니다.",
     )
     if req.label not in ("spam", "ham"):
-        raise HTTPException(status_code=400, detail="label? 'spam' ?먮뒗 'ham'?댁뼱???⑸땲??")
+        raise HTTPException(status_code=400, detail="label은 'spam' 또는 'ham'이어야 합니다.")
     if not _rag_available:
-        raise HTTPException(status_code=503, detail="RAG ?붿쭊???ъ슜?????놁뒿?덈떎.")
+        raise HTTPException(status_code=503, detail="RAG 엔진을 사용할 수 없습니다.")
     added = add_to_vectorstore(req.text, req.label)
     if not added:
-        raise HTTPException(status_code=500, detail="vectorstore 異붽? ?ㅽ뙣")
-    return {"message": f"[{req.label}] ?덉떆 異붽? ?꾨즺"}
+        raise HTTPException(status_code=500, detail="vectorstore 추가 실패")
+    return {"message": f"[{req.label}] 예시 추가 완료"}
 
 
 @app.post("/rag/train")
 def rag_train(user=Depends(require_role("admin"))):
     """
-    vectorstore ?щ퉴??
-    train_split.csv + training_corrections(DB ?꾩쟻 媛쒖꽑 ?덉떆) ?⑹퀜???숈뒿
-    ?꾨쿋??罹먯떆 ?ъ슜 ??train_split? ?ы샇異??놁쓬
+    vectorstore 재빌드
+    train_split.csv + training_corrections(DB 누적 개선 예시) 합쳐서 학습
+    임베딩 캐시 사용 → train_split은 재호출 없음
     """
     try:
         import pandas as pd
@@ -1631,8 +1631,8 @@ def rag_train(user=Depends(require_role("admin"))):
                 added += 1
 
         total = rag_engine._index.ntotal if rag_engine._index else 0
-        print(f"?숈뒿 ?꾨즺: 踰≫꽣 {total}媛?(媛쒖꽑 ?덉떆 {added}媛??ы븿)")
-        return {"message": "?숈뒿 ?꾨즺", "vector_count": total, "corrections_added": added}
+        print(f"학습 완료: 벡터 {total}개 (개선 예시 {added}개 포함)")
+        return {"message": "학습 완료", "vector_count": total, "corrections_added": added}
 
     except Exception as e:
         import traceback
@@ -1647,7 +1647,7 @@ def _get_embeddings(client, texts: list, batch_size=100):
         batch = texts[i:i+batch_size]
         resp = client.embeddings.create(model="text-embedding-3-small", input=batch)
         all_emb.extend([e.embedding for e in resp.data])
-        print(f"  ?꾨쿋?? {min(i+batch_size, len(texts))}/{len(texts)}")
+        print(f"  임베딩: {min(i+batch_size, len(texts))}/{len(texts)}")
     return np.array(all_emb, dtype="float32")
 
 
@@ -1793,20 +1793,20 @@ def rag_improve(
     user=Depends(require_role("admin"))
 ):
     """
-    媛쒖꽑 猷⑦봽 1???ㅽ뻾:
-    1. val/test set ?됯?
-    2. ?ㅻ텇瑜??덉떆 ??vectorstore???뺣떟 ?덉씠釉붾줈 異붽?
-    3. 媛쒖꽑 寃곌낵 諛섑솚 + DB ?대젰 ???
-    mode: 'fast' (?꾨쿋???ы몴, 臾대즺) | 'gpt' (GPT ?몄텧, ?좊즺)
+    개선 루프 1회 실행:
+    1. val/test set 평가
+    2. 오분류 예시 → vectorstore에 정답 레이블로 추가
+    3. 개선 결과 반환 + DB 이력 저장
+    mode: 'fast' (임베딩 투표, 무료) | 'gpt' (GPT 호출, 유료)
     """
     if not _rag_available:
-        raise HTTPException(status_code=503, detail="RAG ?붿쭊???ъ슜?????놁뒿?덈떎.")
+        raise HTTPException(status_code=503, detail="RAG 엔진을 사용할 수 없습니다.")
 
     eval_data = _load_eval_dataset(split, max_samples)
     rows = eval_data["rows"]
 
     if not rows:
-        raise HTTPException(status_code=404, detail=f"{split} ?곗씠???놁쓬")
+        raise HTTPException(status_code=404, detail=f"{split} 데이터 없음")
 
     from rag_engine import fast_classify
     _log_eval_dataset(
@@ -1927,7 +1927,7 @@ def rag_improve_history_clear(user=Depends(require_role("admin"))):
     cur.execute("DELETE FROM improvement_history")
     conn.commit()
     conn.close()
-    return {"message": "?대젰 珥덇린???꾨즺"}
+    return {"message": "이력 초기화 완료"}
 
 
 @app.post("/rag/reload")
@@ -1954,7 +1954,7 @@ def rag_reload(user=Depends(require_role("admin"))):
 
 @app.get("/rag/status")
 def rag_status(user=Depends(require_role("admin"))):
-    """RAG 踰≫꽣?ㅽ넗???꾪솴"""
+    """RAG 벡터스토어 현황"""
     if not _rag_available:
         return {"available": False, "vector_count": 0}
     try:
@@ -1977,23 +1977,23 @@ def rag_status(user=Depends(require_role("admin"))):
         return {"available": False, "error": str(e)}
 
 
-# ?????????????????????????????
-# GPT ?뚯씤?쒕떇
-# ?????????????????????????????
+# ─────────────────────────────
+# GPT 파인튜닝
+# ─────────────────────────────
 @app.post("/rag/finetune/submit")
 def finetune_submit(user=Depends(require_role("admin"))):
-    """GPT ?뚯씤?쒕떇 ?묒뾽 ?쒖텧"""
+    """GPT 파인튜닝 작업 제출"""
     try:
         import finetune_gpt
         job_id = finetune_gpt.submit()
-        return {"message": "?뚯씤?쒕떇 ?쒖텧 ?꾨즺", "job_id": job_id}
+        return {"message": "파인튜닝 제출 완료", "job_id": job_id}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/rag/finetune/status/{job_id}")
 def finetune_status(job_id: str, user=Depends(require_role("admin"))):
-    """?뚯씤?쒕떇 ?묒뾽 ?곹깭 ?뺤씤"""
+    """파인튜닝 작업 상태 확인"""
     try:
         import finetune_gpt
         job = finetune_gpt.check_status(job_id)
@@ -2009,7 +2009,7 @@ def finetune_status(job_id: str, user=Depends(require_role("admin"))):
 
 @app.get("/rag/finetune/jobs")
 def finetune_jobs(user=Depends(require_role("admin"))):
-    """?뚯씤?쒕떇 ?묒뾽 紐⑸줉"""
+    """파인튜닝 작업 목록"""
     try:
         import finetune_gpt
         jobs = finetune_gpt._load_jobs()
@@ -2020,25 +2020,25 @@ def finetune_jobs(user=Depends(require_role("admin"))):
 
 @app.post("/rag/finetune/apply/{job_id}")
 def finetune_apply(job_id: str, user=Depends(require_role("admin"))):
-    """?꾨즺???뚯씤?쒕떇 紐⑤뜽??GPT 遺꾨쪟???곸슜"""
+    """완료된 파인튜닝 모델을 GPT 분류에 적용"""
     try:
         import finetune_gpt
         from rag_engine import classify_with_gpt
         job = finetune_gpt.check_status(job_id)
         if not job.fine_tuned_model:
-            raise HTTPException(status_code=400, detail=f"?꾩쭅 ?꾨즺?섏? ?딆? ?묒뾽?낅땲?? ?꾩옱 ?곹깭: {job.status}")
-        # classify_with_gpt??湲곕낯 紐⑤뜽???뚯씤?쒕떇 紐⑤뜽濡?援먯껜
+            raise HTTPException(status_code=400, detail=f"아직 완료되지 않은 작업입니다. 현재 상태: {job.status}")
+        # classify_with_gpt의 기본 모델을 파인튜닝 모델로 교체
         import rag_engine
         rag_engine._finetune_model = job.fine_tuned_model
-        return {"message": f"?뚯씤?쒕떇 紐⑤뜽 ?곸슜 ?꾨즺: {job.fine_tuned_model}"}
+        return {"message": f"파인튜닝 모델 적용 완료: {job.fine_tuned_model}"}
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# ?????????????????????????????
+# ─────────────────────────────
 # ROOT
-# ?????????????????????????????
+# ─────────────────────────────
 @app.get("/langsmith/runs")
 def langsmith_runs(limit: int = 50, user=Depends(require_role("developer"))):
     try:
