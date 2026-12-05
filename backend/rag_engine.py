@@ -5,6 +5,7 @@ import sys
 if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 import os
+import re
 from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"), override=True)
@@ -288,16 +289,34 @@ def _has_clear_spam_signal(text: str, examples: list[dict]) -> bool:
     return signal_hits >= 2 or (signal_hits >= 1 and strong_retrieval_match)
 
 
+# 줄 맨 앞(공백, **, #, -, > 같은 마크다운 기호 허용)이 "신뢰도"로 시작하는 줄만 대상.
+# "이유: ... 신뢰도 ..."처럼 문장 중간에 나오는 경우는 지우지 않는다.
+_CONFIDENCE_LINE_RE = re.compile(r"^[\s*_`#>\-]*신뢰도")
+
+
+def _strip_confidence_lines(answer: str) -> str:
+    if not answer:
+        return answer
+    lines = answer.splitlines()
+    kept = [line for line in lines if not _CONFIDENCE_LINE_RE.match(line)]
+    if len(kept) == len(lines):
+        return answer
+    return "\n".join(kept).strip()
+
+
 def _parse_result(answer: str, model_name: str, text: str, examples: list[dict]) -> dict:
     lines = [line.strip() for line in (answer or "").splitlines() if line.strip()]
     verdict_line = next((line for line in lines if line.startswith("판정:")), lines[0] if lines else "")
     model_says_spam = "스팸" in verdict_line and "정상" not in verdict_line
     clear_spam_signal = _has_clear_spam_signal(text, examples)
     is_spam = model_says_spam or clear_spam_signal
+    # 판정 계산이 끝난 뒤 사용자에게 보여줄 답변에서만 신뢰도 줄을 뺀다.
+    # (모델의 자기 평가라 판정에 쓰지 않고, 근거 없는 값이 화면에 노출되지 않게 함)
+    display_answer = _strip_confidence_lines(answer)
     return {
         "model": model_name,
         "is_spam": is_spam,
-        "raw_answer": answer,
+        "raw_answer": display_answer,
         "model_says_spam": model_says_spam,
         "clear_spam_signal": clear_spam_signal,
         "retrieved_count": len(examples),
